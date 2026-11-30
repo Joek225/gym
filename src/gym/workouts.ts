@@ -125,9 +125,10 @@ export async function isHoliday(date: string): Promise<boolean> {
   return (await db.spans.where('start').belowOrEqual(date).filter((sp) => sp.end >= date).count()) > 0;
 }
 
-// True if this is a normal Mon/Tue/Thu/Fri Upper/Lower workout (what the small calendars show).
+// True if this workout is on a Mon/Tue/Thu/Fri lift day (what the small calendars show), whether it
+// was the usual Upper/Lower or a Custom one on a holiday. Wed/Sat/Sun workouts don't count.
 export function isStandardWorkout(w: WorkoutRecord): boolean {
-  return w.type !== 'custom' && w.type === workoutTypeFor(w.date);
+  return workoutTypeFor(w.date) !== 'custom';
 }
 
 // A new workout for a date. Upper/Lower days start with the template's exercise names
