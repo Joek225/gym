@@ -84,8 +84,8 @@ export default function CalendarTab() {
 
   // The 3 months before the big one, oldest first (left → right).
   const previous = [3, 2, 1].map((n) => addMonths(shown, -n));
-  // Small calendars: red only for normal Mon/Tue/Thu/Fri Upper/Lower days with lifts
-  // (cardio alone, Custom and holiday workouts don't count).
+  // Small calendars: red for Mon/Tue/Thu/Fri days with lifts, holidays and days with events
+  // included (cardio alone and Wed/Sat/Sun workouts don't count).
   const workoutDates = new Set(
     [...workoutsByDate.values()].filter((w) => hasLifts(w) && isStandardWorkout(w)).map((w) => w.date),
   );
