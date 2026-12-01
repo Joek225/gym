@@ -89,4 +89,46 @@ enum MemoryUse {
         return ok == 0 ? Int(usage.ri_phys_footprint / 1_048_576) : nil
     }
 
+    /// Total CPU time a process has used so far, in seconds.
+    static func cpuSeconds(ofProcess pid: Int32) -> Double? {
+        var usage = rusage_info_v4()
+        let ok = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
+        }
+        guard ok == 0 else { return nil }
+        var base = mach_timebase_info_data_t()
+        mach_timebase_info(&base)
+        let ticks = Double(usage.ri_user_time + usage.ri_system_time)
+        return ticks * Double(base.numer) / Double(max(base.denom, 1)) / 1_000_000_000
+    }
+
+    /// One page process and the tabs drawing from it.
+    struct Usage {
+        let pid: Int32
+        let tabs: [Tab]
+        let megabytes: Int
+        let cpuPercent: Int
+    }
+
+    /// Measures every loaded tab's process over one second (memory, and how hard it's working),
+    /// heaviest first.
+    @MainActor
+    static func measure(_ tabs: [Tab], completion: @escaping @MainActor ([Usage]) -> Void) {
+        var byPID: [Int32: [Tab]] = [:]
+        for tab in tabs {
+            guard let view = tab.webView, let pid = processID(view) else { continue }
+            byPID[pid, default: []].append(tab)
+        }
+        let start = byPID.keys.reduce(into: [Int32: Double]()) { $0[$1] = cpuSeconds(ofProcess: $1) }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let result = byPID.compactMap { pid, tabs -> Usage? in
+                guard let mb = megabytes(ofProcess: pid) else { return nil }
+                let used = (cpuSeconds(ofProcess: pid) ?? 0) - (start[pid] ?? 0)
+                return Usage(pid: pid, tabs: tabs, megabytes: mb, cpuPercent: max(0, Int((used * 100).rounded())))
+            }
+            completion(result.sorted { ($0.cpuPercent >= 20 ? 1 : 0, $0.megabytes) > ($1.cpuPercent >= 20 ? 1 : 0, $1.megabytes) })
+        }
+    }
+
 }

@@ -208,7 +208,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         toolbar.menuButton.action = #selector(showMainMenu(_:))
         toolbar.siteButton.target = self
         toolbar.siteButton.action = #selector(showSiteInfo(_:))
-        toolbar.onMemoryClicked = { [weak self] in self?.freeUpMemory(nil) }
+        toolbar.onMemoryClicked = { [weak self] in self?.showMemoryBreakdown() }
         memoryReadout = MemoryReadout(label: toolbar.memoryLabel) {
             AppDelegate.shared.controllers.flatMap { $0.store.allTabs.compactMap(\.webView) }
         }
@@ -470,6 +470,82 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
             self?.toolbar.flash("Memory: \(before) MB → \(after) MB")
             self?.memoryReadout?.refreshSoon()
         }
+    }
+
+    /// Clicking the memory number: lists what each loaded tab is using (memory, and how hard
+    /// it's working — the cause of "using significant energy"), heaviest first. Choosing one
+    /// unloads it.
+    func showMemoryBreakdown() {
+        toolbar.flash("Measuring…")
+        let tabs = AppDelegate.shared.controllers.flatMap { $0.store.allTabs.filter(\.isLoaded) }
+        MemoryUse.measure(tabs) { [weak self] usage in
+            guard let self else { return }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let app = MemoryUse.appMegabytes()
+            let total = app + usage.reduce(0) { $0 + $1.megabytes }
+            let header = NSMenuItem(title: "\(total) MB in use — click a tab to unload it", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            menu.addItem(.separator())
+            DragReport.add("— memory breakdown: browser \(app) MB")
+            for entry in usage {
+                let first = entry.tabs[0]
+                var name = String(first.displayTitle.prefix(40))
+                if entry.tabs.count > 1 { name += " + \(entry.tabs.count - 1) more" }
+                var detail = "\(entry.megabytes) MB"
+                if entry.cpuPercent >= 5 { detail += " · busy \(entry.cpuPercent)%" }
+                let item = NSMenuItem(title: "\(name)  —  \(detail)", action: #selector(self.unloadFromMenu(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = entry.tabs
+                item.image = first.favicon.map { icon in
+                    let small = icon.copy() as! NSImage
+                    small.size = NSSize(width: 16, height: 16)
+                    return small
+                }
+                let showing = entry.tabs.contains { tab in AppDelegate.shared.controllers.contains { $0.store.selected === tab } }
+                if showing { item.title += "  (showing)" }
+                if entry.cpuPercent >= 20 {
+                    item.attributedTitle = NSAttributedString(string: item.title, attributes: [.foregroundColor: NSColor.systemOrange])
+                }
+                menu.addItem(item)
+                DragReport.add("    \(entry.megabytes) MB, cpu \(entry.cpuPercent)%: " + entry.tabs.map { $0.url?.host ?? $0.displayTitle }.joined(separator: ", "))
+            }
+            let appItem = NSMenuItem(title: "Browser itself  —  \(app) MB", action: nil, keyEquivalent: "")
+            appItem.isEnabled = false
+            menu.addItem(appItem)
+            menu.addItem(.separator())
+            let unloadAll = NSMenuItem(title: "Unload All Background Tabs", action: #selector(self.unloadAllBackground(_:)), keyEquivalent: "")
+            unloadAll.target = self
+            menu.addItem(unloadAll)
+            let label = self.toolbar.memoryLabel
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: label.bounds.height + 4), in: label)
+        }
+    }
+
+    @objc private func unloadFromMenu(_ sender: NSMenuItem) {
+        guard let tabs = sender.representedObject as? [Tab] else { return }
+        unload(tabs)
+    }
+
+    @objc func unloadAllBackground(_ sender: Any?) {
+        unload(AppDelegate.shared.controllers.flatMap { $0.store.allTabs.filter(\.isLoaded) })
+    }
+
+    /// Unloads tabs (in any window) except the ones on screen; they reload when clicked.
+    private func unload(_ tabs: [Tab]) {
+        var count = 0
+        for controller in AppDelegate.shared.controllers {
+            for tab in controller.store.allTabs where tabs.contains(where: { $0 === tab })
+                && tab !== controller.store.selected && tab.isLoaded {
+                tab.unload()
+                controller.sidebar.refresh(tab)
+                count += 1
+            }
+        }
+        MemoryUse.releaseFreed()
+        toolbar.flash(count == 0 ? "That tab is on screen — switch away to unload it" : "Unloaded \(count) tab\(count == 1 ? "" : "s")")
+        AppDelegate.shared.controllers.forEach { $0.memoryReadout?.refreshSoon() }
     }
 
     // Used by the automatic memory test.
