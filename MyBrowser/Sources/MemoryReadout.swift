@@ -5,6 +5,12 @@ import WebKit
 @MainActor
 final class MemoryReadout {
     static let didToggle = Notification.Name("MyBrowserMemoryReadoutToggled")
+    private static let tabsChanged = Notification.Name("MyBrowserTabsChanged")
+
+    /// Something changed in the tabs (opened, closed, loaded, unloaded…): every window's number updates.
+    static func tabsDidChange() {
+        NotificationCenter.default.post(name: tabsChanged, object: nil)
+    }
     private var timer: Timer?
     private var refreshPending = false
     private let label: NSTextField
@@ -13,6 +19,9 @@ final class MemoryReadout {
     init(label: NSTextField, pages: @escaping () -> [WKWebView]) {
         self.label = label
         self.pages = pages
+        NotificationCenter.default.addObserver(forName: Self.tabsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshSoon() }
+        }
     }
 
     func update() {
@@ -21,18 +30,18 @@ final class MemoryReadout {
         label.isHidden = !Preferences.showsMemory
         guard Preferences.showsMemory else { return }
         refresh()
-        // Every 30 seconds (and when you switch tabs) is plenty, and costs almost nothing.
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        // Every few seconds, and straight after any tab change. Reading the numbers costs almost nothing.
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        timer?.tolerance = 10
+        timer?.tolerance = 1
     }
 
     /// Updates the number a couple of seconds after a tab change (once the page has loaded).
     func refreshSoon() {
         guard Preferences.showsMemory, !refreshPending else { return }
         refreshPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refreshPending = false
             self?.refresh()
         }

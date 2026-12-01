@@ -31,6 +31,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     private let newTabPage = NewTabView()
     private var sidebarWidth: NSLayoutConstraint!
     private var memoryReadout: MemoryReadout?
+    private var lastCPU: [Int32: Double] = [:]
+    private var lastBusyCheck = Date()
     private var barHeight: NSLayoutConstraint!
     private var unloadTimer: Timer?
     private let logLoads = CommandLine.arguments.contains("--log-loads")
@@ -222,6 +224,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
 
         sidebar.delegate = self
         store.onChange = { [weak self] in
+            MemoryReadout.tabsDidChange()
             self?.sidebar.reload()
             self?.bookmarksBar.reload()
         }
@@ -288,7 +291,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         store.scheduleSave()
         if previous !== tab { ExtensionEvents.tabActivated(tab, previous: previous) }
         refreshExtensionButtons()
-        memoryReadout?.refreshSoon()
+        MemoryReadout.tabsDidChange()
         if isBlank(tab) {
             newTabPage.reset()
         } else {
@@ -468,7 +471,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
             let after = MemoryUse.appMegabytes()
             DragReport.add("— free up memory: \(before) MB → \(after) MB")
             self?.toolbar.flash("Memory: \(before) MB → \(after) MB")
-            self?.memoryReadout?.refreshSoon()
+            MemoryReadout.tabsDidChange()
         }
     }
 
@@ -545,7 +548,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         }
         MemoryUse.releaseFreed()
         toolbar.flash(count == 0 ? "That tab is on screen — switch away to unload it" : "Unloaded \(count) tab\(count == 1 ? "" : "s")")
-        AppDelegate.shared.controllers.forEach { $0.memoryReadout?.refreshSoon() }
+        MemoryReadout.tabsDidChange()
     }
 
     // Used by the automatic memory test.
@@ -626,21 +629,44 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
                 disableGroup(group)
             }
         }
+        // Busy background tabs unload sooner: an idle tab gets 5 minutes, one working hard
+        // (like a chat app) as little as 1. Busyness is the average over the last few minutes.
+        let elapsed = max(now.timeIntervalSince(lastBusyCheck), 1)
+        lastBusyCheck = now
+        var cpuNow: [Int32: Double] = [:]
+        for tab in store.allTabs where tab.isLoaded {
+            guard let view = tab.webView, let pid = MemoryUse.processID(view) else { continue }
+            if cpuNow[pid] == nil { cpuNow[pid] = MemoryUse.cpuSeconds(ofProcess: pid) }
+            // Only time spent in the background counts (a tab you're using is meant to be busy).
+            if tab === store.selected { tab.busyPercent = 0; continue }
+            if let current = cpuNow[pid], let before = lastCPU[pid] {
+                let percent = max(0, (current - before) / elapsed * 100)
+                tab.busyPercent = tab.busyPercent * 0.5 + percent * 0.5
+            }
+        }
+        lastCPU = cpuNow
         for tab in store.allTabs where tab !== store.selected && tab.isLoaded
             && Preferences.unloadMinutes > 0
-            && now.timeIntervalSince(tab.lastActive) > TimeInterval(Preferences.unloadMinutes * 60) {
+            && now.timeIntervalSince(tab.lastActive) > Self.unloadDelay(busyPercent: tab.busyPercent) {
             guard let webView = tab.webView,
                   webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none else { continue }
             // Never unload a tab that's playing sound or video.
             webView.requestMediaPlaybackState { [weak self, weak tab] state in
                 guard let self, let tab, state != .playing, tab !== self.store.selected else { return }
+                DragReport.add("— unloaded \(tab.url?.host ?? tab.displayTitle) (busy \(Int(tab.busyPercent))%)")
                 tab.unload()
                 self.sidebar.refresh(tab)
                 self.turnOffIfAllUnloaded(tab.group)
                 MemoryUse.releaseFreed()
-                self.memoryReadout?.refreshSoon()
+                MemoryReadout.tabsDidChange()
             }
         }
+    }
+
+    /// How long a background tab may sit unused: 5 minutes when quiet, down to 1 minute at 30%+ busy.
+    static func unloadDelay(busyPercent: Double) -> TimeInterval {
+        let minutes = Double(Preferences.unloadMinutes) * (1 - min(busyPercent, 30) / 30 * 0.8)
+        return minutes * 60
     }
 
     // MARK: Toolbar
@@ -1615,6 +1641,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let tab = store.tab(for: webView) else { return }
+        MemoryReadout.tabsDidChange()
         if logLoads {   // used by the automatic test
             let address = webView.url?.absoluteString ?? ""
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak webView] in

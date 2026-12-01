@@ -40,6 +40,8 @@ final class Tab: NSObject {
     var pinned = false
     /// When you last looked at this tab (used to decide when to unload it).
     var lastActive = Date()
+    /// How hard the page has been working lately, in % of one processor core (for unloading).
+    var busyPercent: Double = 0
     var errorMessage: String?
     /// True while an unloaded tab is loading again (the dots show until it's mostly drawn).
     var isWaking = false
@@ -90,5 +92,6 @@ final class Tab: NSObject {
         webView.uiDelegate = nil
         webView.removeFromSuperview()
         self.webView = nil
+        busyPercent = 0
     }
 }
