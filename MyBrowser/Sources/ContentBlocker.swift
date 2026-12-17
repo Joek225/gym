@@ -7,7 +7,7 @@ import WebKit
 enum ContentBlocker {
     private(set) static var ruleList: WKContentRuleList?
     private static var waiting: [WKUserContentController] = []
-    private static let identifier = "MyBrowserBlocker-v1"
+    private static let identifier = "MyBrowserBlocker-v2"
 
     /// Ad and tracker servers (blocked only when loaded by another website).
     private static let domains = [
@@ -30,7 +30,10 @@ enum ContentBlocker {
             return #"{"trigger":{"url-filter":"^https?://([^/]*\\.)?"# + escaped
                 + #"[/:]","load-type":["third-party"]},"action":{"type":"block"}}"#
         }
-        return "[" + rules.joined(separator: ",") + "]"
+        // YouTube notices when its ad servers are blocked and stops playing videos, so on YouTube
+        // the list is switched off (YouTubeAds removes its ads a different way, which it can't see).
+        let youtube = #"{"trigger":{"url-filter":".*","if-top-url":["^https?://([^/]*\\.)?youtube\\.com[/:]"]},"action":{"type":"ignore-previous-rules"}}"#
+        return "[" + (rules + [youtube]).joined(separator: ",") + "]"
     }
 
     /// Prepares the block list (WebKit keeps the compiled list, so this is quick after the first time).
