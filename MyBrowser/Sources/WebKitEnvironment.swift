@@ -66,8 +66,8 @@ enum WebKitEnvironment {
         PasswordAgent.shared.install(in: config.userContentController)
         DragReport.install(in: config.userContentController)
         PageBack.install(in: config.userContentController)
-        YouTubeAds.install(in: config.userContentController)
         ContentBlocker.apply(to: config.userContentController)
+        if (store ?? dataStore).isPersistent { WebStore.install(in: config.userContentController) }
         // Lets installed extensions see and change pages (only when any are installed).
         // Private windows run without extensions (like Chrome), so nothing private leaks to them.
         if #available(macOS 15.4, *), (store ?? dataStore).isPersistent, let extensions = ExtensionManager.active {

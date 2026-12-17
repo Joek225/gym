@@ -135,6 +135,7 @@ enum MainMenu {
             .keyEquivalentModifierMask = [.command, .control]
 
         let extensions = submenu(in: main, title: "Extensions")
+        extensions.addItem(withTitle: "Get from Chrome Web Store", action: #selector(W.openWebStore(_:)), keyEquivalent: "")
         extensions.addItem(withTitle: "Add Extension from Folder…", action: #selector(W.addExtensionFolder(_:)), keyEquivalent: "")
         extensions.addItem(.separator())
         ExtensionsMenuDelegate.shared.fixedItemCount = extensions.items.count

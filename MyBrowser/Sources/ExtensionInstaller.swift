@@ -17,7 +17,7 @@ enum ExtensionInstaller {
         }
     }
 
-    private static func install(_ items: [ExtensionManager.ChromeExtension], window: NSWindow?) {
+    static func install(_ items: [ExtensionManager.ChromeExtension], window: NSWindow?) {
         Task { @MainActor in
             var lines: [String] = []
             for item in items {

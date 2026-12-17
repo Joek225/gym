@@ -100,6 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--test-webstore"), i + 1 < CommandLine.arguments.count {
+            WebStore.testDownload(id: CommandLine.arguments[i + 1])
+        }
         if CommandLine.arguments.contains("--test-memory"), let controller = frontController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MemoryTest.run(in: controller) }
         }

@@ -81,6 +81,15 @@ jobs:
             kill -9 $PID || true
             sleep 2
           done
+      - name: Download an extension from the Chrome Web Store
+        timeout-minutes: 2
+        run: |
+          build/Release/beababrowser.app/Contents/MacOS/beababrowser --test-webstore ddkjiahejlhfcafbddmgiahcphecmpfh > store.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 30); do grep -q "webstore test" store.log && break; sleep 2; done
+          kill -9 $PID || true
+          grep "webstore test" store.log || tail -5 store.log
+          grep -q "webstore test: ok" store.log
       - name: Test that a Chrome-style extension loads and runs
         shell: bash
         timeout-minutes: 6

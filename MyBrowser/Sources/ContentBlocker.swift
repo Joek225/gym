@@ -31,7 +31,7 @@ enum ContentBlocker {
                 + #"[/:]","load-type":["third-party"]},"action":{"type":"block"}}"#
         }
         // YouTube notices when its ad servers are blocked and stops playing videos, so on YouTube
-        // the list is switched off (YouTubeAds removes its ads a different way, which it can't see).
+        // the list is switched off there.
         let youtube = #"{"trigger":{"url-filter":".*","if-top-url":["^https?://([^/]*\\.)?youtube\\.com[/:]"]},"action":{"type":"ignore-previous-rules"}}"#
         return "[" + (rules + [youtube]).joined(separator: ",") + "]"
     }

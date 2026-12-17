@@ -59,6 +59,9 @@ final class ExtensionsPanel: NSObject, NSPopoverDelegate {
         list.topAnchor.constraint(equalTo: scroll.contentView.topAnchor).isActive = true
 
         let footer = NSStackView(views: [
+            textButton("Get from Chrome Web Store") { [weak self] in
+                self?.popover.close(); self?.controller?.openWebStore(nil)
+            },
             textButton("Add from Folder…") { [weak self] in
                 self?.popover.close(); self?.controller?.addExtensionFolder(nil)
             },

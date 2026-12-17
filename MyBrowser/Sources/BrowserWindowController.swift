@@ -1448,10 +1448,20 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
             return
         }
         let menu = NSMenu()
+        menu.addItem(withTitle: "Get from Chrome Web Store", action: #selector(openWebStore(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Add Extension from Folder…", action: #selector(addExtensionFolder(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         ExtensionsMenuDelegate.shared.appendItems(to: menu)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    /// On an extension's Chrome Web Store page: adds that extension. Anywhere else: opens the store.
+    @objc func openWebStore(_ sender: Any?) {
+        if let id = WebStore.extensionID(in: store.selected?.webView?.url) {
+            WebStore.add(id: id, window: window)
+        } else {
+            newTabOpen(WebStore.storeHome)
+        }
     }
 
     @objc func addExtensionFolder(_ sender: Any?) {
